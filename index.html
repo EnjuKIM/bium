@@ -470,7 +470,7 @@ input,textarea{ font:inherit; color:var(--ink); }
    기록은 이 기기의 브라우저(localStorage)에만 저장돼요.
    ───────────────────────────────────────────── */
 const KEY = 'bium_v1';
-const BUILD = '2026-11-30.1'; // 새 판을 올릴 때마다 바꿔요 → 열려 있던 앱이 알아서 새 판으로 바뀌어요
+const BUILD = '2026-12-01.1'; // 새 판을 올릴 때마다 바꿔요 → 열려 있던 앱이 알아서 새 판으로 바뀌어요
 const H = 36e5, MIN = 6e4, DAY = 864e5;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -791,7 +791,7 @@ function renderToday(){
     pill.innerHTML = `<span class="sp-dot">♥</span><b>먹는 시간</b><small>식사 팁</small>${IC.right}`;
     pill.onclick = eatSheet;
     times.innerHTML = `
-      <div><div class="t-k">단식 마침</div><div class="t-v"><span>${esc(when(S.lastEnd))}</span></div></div>
+      <button id="lastEdit"><div class="t-k">단식 마침</div><div class="t-v"><span>${esc(when(S.lastEnd))}</span>${IC.edit}</div></button>
       <div><div class="t-k">다음 단식</div><div class="t-v"><span>${esc(when(S.lastEnd + ph.win))}</span></div></div>`;
     btn.textContent = '단식 시작'; btn.classList.remove('soft');
     sub.hidden = false; sub.textContent = '이미 시작했어요 · 시작 시간 고르기'; sub.onclick = () => pickStartSheet();
@@ -804,11 +804,15 @@ function renderToday(){
     pill.onclick = () => go('stages');
     times.innerHTML = `
       <button id="planBtn"><div class="t-k">단식 계획</div><div class="t-v"><span>${esc(planName(pl))} · ${pl.f}시간</span>${IC.down}</div></button>
-      <div><div class="t-k">지난 단식</div><div class="t-v"><span>${last ? esc(dur(last.end - last.start)) + ' · ' + esc(dayWord(last.end)) : '아직 없어요'}</span></div></div>`;
+      ${last ? `<button id="lastEdit"><div class="t-k">지난 단식</div><div class="t-v"><span>${esc(dur(last.end - last.start))} · ${esc(dayWord(last.end))}</span>${IC.edit}</div></button>`
+             : `<div><div class="t-k">지난 단식</div><div class="t-v"><span>아직 없어요</span></div></div>`}`;
     $('#planBtn').onclick = planSheet;
     btn.textContent = '단식 시작'; btn.classList.remove('soft');
     sub.hidden = false; sub.textContent = '이미 시작했어요 · 시작 시간 고르기'; sub.onclick = () => pickStartSheet();
   }
+  // 지난 단식 칸을 누르면 그 기록의 시작·마친 시각을 고칠 수 있어요
+  const le = $('#lastEdit'), lf = latestFast();
+  if (le && lf) le.onclick = () => editRecSheet(lf.id);
   renderWater();
   sig = sigOf(ph);
   tickToday(now, ph);
@@ -1013,6 +1017,7 @@ function renderStages(){
 /* ── 기록 화면 ─────────────────────── */
 let calY, calM, selDay = null, showAll = false;
 const latestEnd = () => S.fasts.length ? S.fasts.reduce((a, x) => Math.max(a, x.end), 0) : null;
+const latestFast = () => S.fasts.reduce((a, f) => !a || f.end > a.end ? f : a, null);
 function achieved(f){ return f.end - f.start >= (f.goal || 0) * H - 1000; }
 function streak(){ return streakInfo().n; }
 /* 연속 기록: 목표를 달성한 날(단식을 마친 날 기준)이 며칠째 이어지는지
@@ -1386,12 +1391,19 @@ function editStartSheet(){
 
 function endSheet(){
   if (!S.cur) return;
-  const end = Date.now(), ms = end - S.cur.start, ok = ms >= S.cur.goal * H, st = STAGES[stageIdx(ms / H)];
-  let mood = null;
+  const end = Date.now(), ms = end - S.cur.start, ok = ms >= S.cur.goal * H;
+  let mood = null, endPicked = null; // 마친 시각을 고치면 그 시각으로 기록해요
+  const summary = e => {
+    const m = e - S.cur.start, k = m >= S.cur.goal * H, s = STAGES[stageIdx(m / H)];
+    return { v: hms(m), s: `${k ? `목표 ${S.cur.goal}시간 달성 ✦` : `목표 ${S.cur.goal}시간까지 ${dur(S.cur.goal * H - m)} 남았어요`} · ${s.name}까지`, t: k ? '정말 수고했어요' : '여기까지도 충분해요' };
+  };
+  const sm = summary(end);
   openSheet(`
-    <h3 class="sh-t" style="text-align:center">${ok ? '정말 수고했어요' : '여기까지도 충분해요'}</h3>
-    <div class="big-dur"><div class="v">${hms(ms)}</div><div class="s">${ok ? `목표 ${S.cur.goal}시간 달성 ✦` : `목표 ${S.cur.goal}시간까지 ${dur(S.cur.goal * H - ms)} 남았어요`} · ${esc(st.name)}까지</div></div>
-    <p class="sh-s" style="text-align:center;margin-top:10px">오늘의 비움은 어땠나요?</p>
+    <h3 class="sh-t" style="text-align:center" id="enTitle">${ok ? '정말 수고했어요' : '여기까지도 충분해요'}</h3>
+    <div class="big-dur"><div class="v" id="enDur">${sm.v}</div><div class="s" id="enSum">${esc(sm.s)}</div></div>
+    ${timeField('마친 시각 (늦게 눌렀다면 실제로 먹기 시작한 시각으로 바꿔 주세요)', end, 'enEnd')}
+    <div class="quick"><button data-eadj="-60">−1시간</button><button data-eadj="-30">−30분</button><button data-eadj="-10">−10분</button><button data-eadj="0">지금</button></div>
+    <p class="sh-s" style="text-align:center;margin-top:4px">오늘의 비움은 어땠나요?</p>
     <div class="moods">${MOODS.map(m => `<button class="mood" data-mood="${m[0]}"><i style="background:${m[2]}"></i>${m[1]}</button>`).join('')}</div>
     <label class="field"><span>한 줄 메모 (선택)</span><textarea id="enNote" placeholder="예) 오후 3시쯤 배고팠지만 차 한 잔으로 넘겼다"></textarea></label>
     <div class="row-btns"><button class="primary soft" id="enBack">조금 더 할게요</button><button class="primary" id="enOk">기록하고 마치기</button></div>`, sh => {
@@ -1399,9 +1411,15 @@ function endSheet(){
       mood = mood === b.dataset.mood ? null : b.dataset.mood;
       sh.querySelectorAll('[data-mood]').forEach(x => x.classList.toggle('on', x.dataset.mood === mood));
     });
+    const showEnd = t => { const s = summary(t); $('#enDur').textContent = s.v; $('#enSum').textContent = s.s; $('#enTitle').textContent = s.t; };
+    $('#enEnd').oninput = e => { const t = fromLocalInput(e.target.value); if (t && t > S.cur.start && t <= Date.now()) { endPicked = t; showEnd(t); } };
+    sh.querySelectorAll('[data-eadj]').forEach(b => b.onclick = () => {
+      const d = +b.dataset.eadj, t = d === 0 ? Date.now() : Math.max(S.cur.start + MIN, (endPicked || Date.now()) + d * MIN);
+      endPicked = d === 0 ? null : t; $('#enEnd').value = toLocalInput(t); showEnd(t);
+    });
     $('#enBack').onclick = closeSheet;
     $('#enOk').onclick = () => {
-      const endAt = Date.now();
+      const endAt = endPicked && endPicked > S.cur.start && endPicked <= Date.now() ? endPicked : Date.now();
       const f = { id: 'f' + endAt.toString(36) + Math.random().toString(36).slice(2, 6), start: S.cur.start, end: endAt, goal: S.cur.goal, mood, note: $('#enNote').value.trim().slice(0, 300) };
       const prevCur = S.cur, prevLastEnd = S.lastEnd;
       S.fasts.push(f); S.fasts.sort((a, b) => a.start - b.start);
