@@ -128,6 +128,17 @@ input,textarea{ font:inherit; color:var(--ink); }
 .rc-sub b{ color:var(--ink); }
 
 #mainBtn{ margin-top:14px; }
+/* 나의 리듬: 하루 타임라인 띠 */
+.rstrip{ width:min(100%, 320px); margin:10px auto 0; }
+.rs-bar{ position:relative; height:10px; }
+.rs-track{ position:absolute; inset:0; border-radius:99px; overflow:hidden; background:var(--track); }
+.rs-seg{ position:absolute; top:0; height:100%; }
+.rs-seg.fast{ background:color-mix(in srgb, #8fa4ff 60%, transparent); }
+.rs-seg.meal{ background:#ffc46e; }
+.rs-seg.gap{ background:#7bd88f; }
+.rs-dot{ position:absolute; top:50%; width:12px; height:12px; margin:-6px 0 0 -6px; border-radius:50%; background:#fff; border:2.5px solid #ff9f7a; }
+.rs-now{ position:absolute; top:-4px; bottom:-4px; width:3px; margin-left:-1.5px; border-radius:2px; background:var(--ink); box-shadow:0 0 0 2px rgba(255,255,255,.5); }
+.rs-lab{ display:flex; justify-content:space-between; gap:4px; margin-top:7px; font-size:11.5px; color:var(--ink2); white-space:nowrap; }
 /* 물 기록 */
 .water{ display:flex; align-items:center; gap:10px; margin-top:8px; padding:8px 8px 8px 14px; border-radius:16px; background:var(--glass2); border:1px solid var(--line); }
 .water .w-l{ flex:1; min-width:0; text-align:left; }
@@ -272,6 +283,7 @@ input,textarea{ font:inherit; color:var(--ink); }
 .cal .d.ach::after{ content:''; position:absolute; top:4px; right:4px; width:4px; height:4px; border-radius:50%; background:#fff; }
 .cal .d.lv4.ach::after{ background:#1b1434; }
 .cal .d.out{ visibility:hidden; }
+.cal .d.star::before{ content:'⭐'; position:absolute; top:-5px; left:-3px; font-size:11px; }
 .legend{ display:flex; align-items:center; gap:5px; justify-content:flex-end; margin-top:10px; font-size:10.5px; color:var(--ink3); }
 .legend i{ width:11px; height:11px; border-radius:3px; display:inline-block; }
 
@@ -332,6 +344,7 @@ input,textarea{ font:inherit; color:var(--ink); }
 .field input:focus, .field textarea:focus{ border-color:var(--acc); }
 .quick{ display:flex; flex-wrap:wrap; gap:6px; margin:-4px 0 14px; }
 .quick button{ padding:7px 12px; border-radius:999px; background:var(--soft); font-size:12.5px; color:var(--ink2); }
+.quick button.on{ background:linear-gradient(135deg,var(--acc),var(--acc2)); color:var(--btnink); font-weight:700; }
 .moods{ display:grid; grid-template-columns:repeat(2, minmax(0,1fr)); gap:8px; margin-bottom:14px; }
 .mood{ display:flex; align-items:center; gap:8px; padding:11px 12px; border-radius:16px; background:var(--soft); border:1px solid var(--line); font-size:13.5px; text-align:left; min-width:0; }
 .mood i{ width:10px; height:10px; border-radius:50%; flex:0 0 10px; }
@@ -439,6 +452,7 @@ input,textarea{ font:inherit; color:var(--ink); }
           <div class="rc-sub" id="rcSub"></div>
         </div>
       </div>
+      <div class="rstrip" id="rstrip" hidden></div>
       <button class="primary" id="mainBtn"></button>
       <button class="alarm-btn" id="alarmBtn" hidden></button>
       <button class="link" id="subBtn"></button>
@@ -470,7 +484,7 @@ input,textarea{ font:inherit; color:var(--ink); }
    기록은 이 기기의 브라우저(localStorage)에만 저장돼요.
    ───────────────────────────────────────────── */
 const KEY = 'bium_v1';
-const BUILD = '2026-12-01.1'; // 새 판을 올릴 때마다 바꿔요 → 열려 있던 앱이 알아서 새 판으로 바뀌어요
+const BUILD = '2026-12-05.1'; // 새 판을 올릴 때마다 바꿔요 → 열려 있던 앱이 알아서 새 판으로 바뀌어요
 const H = 36e5, MIN = 6e4, DAY = 864e5;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -542,7 +556,9 @@ const moodOf = id => MOODS.find(m => m[0] === id);
 
 /* ── 저장 ─────────────────────────── */
 function fresh(){ return { v:1, planId:'16:8', customF:24, cur:null, lastEnd:null, fasts:[], weights:[], notify:false, chime:true, ack:false,
-  water:{}, waterGoal:8, goalKg:null, remind:{ on:false, h:20, m:0 }, lastBackup:0, lastBackupAsk:0 }; }
+  water:{}, waterGoal:8, goalKg:null, remind:{ on:false, h:20, m:0 }, lastBackup:0, lastBackupAsk:0,
+  // 나의 리듬: 아침(b)·두 번째 끼니(m)·본격 단식(f) 시각은 '하루 중 몇 분째', gap = 식간 목표(시간), meal = 한 끼 먹는 시간(분)
+  meals:[], rhythm:{ b:540, m:960, f:1020, gap:4, meal:30, alerts:true }, rShown:{} }; }
 function normalize(d){
   const s = Object.assign(fresh(), d && typeof d === 'object' ? d : {});
   s.fasts = Array.isArray(s.fasts) ? s.fasts.filter(f => f && f.id && +f.start && +f.end && f.end > f.start) : [];
@@ -555,6 +571,11 @@ function normalize(d){
   s.remind = { on: !!r.on, h: Math.min(23, Math.max(0, Math.round(+r.h) || 0)), m: Math.min(59, Math.max(0, Math.round(+r.m) || 0)) };
   if (!(d && d.remind)) s.remind.h = 20;
   s.lastBackup = +s.lastBackup || 0; s.lastBackupAsk = +s.lastBackupAsk || 0;
+  s.meals = Array.isArray(s.meals) ? s.meals.filter(m => m && m.id && +m.t > 0 && (m.k === 'b' || m.k === 'm')) : [];
+  const rh = Object.assign(fresh().rhythm, s.rhythm && typeof s.rhythm === 'object' ? s.rhythm : {});
+  const mm = v => Math.min(1439, Math.max(0, Math.round(+v) || 0));
+  s.rhythm = { b: mm(rh.b), m: mm(rh.m), f: mm(rh.f), gap: Math.min(8, Math.max(1, +rh.gap || 4)), meal: Math.min(120, Math.max(10, Math.round(+rh.meal) || 30)), alerts: rh.alerts !== false };
+  if (!s.rShown || typeof s.rShown !== 'object') s.rShown = {};
   if (s.cur && !(+s.cur.start > 0)) s.cur = null;
   if (s.cur && !(+s.cur.goal > 0)) s.cur.goal = 16;
   s.customF = Math.min(72, Math.max(10, +s.customF || 24));
@@ -574,6 +595,7 @@ function pushNative(){
     APP.sync(JSON.stringify({
       v:1, cur: S.cur ? { start:S.cur.start, goal:S.cur.goal } : null, lastEnd:S.lastEnd || 0,
       eatH: pl.e, planF: pl.f, planName: planName(pl), notify: !!S.notify, remind: S.remind,
+      rhythm: (() => { const r = S.rhythm, dm = dayMeals(dkey(Date.now())); return { on: isRhythm() && r.alerts, b: r.b, m: r.m, f: r.f, gapH: r.gap, meal: r.meal, bT: dm.b ? dm.b.t : 0, mT: dm.m ? dm.m.t : 0 }; })(),
       streak: (() => { const si = streakInfo(); return { n: si.n, count: si.count, live: si.live, exp: si.exp }; })(),
       stages: STAGES.map(s => ({ h:s.h, name:s.name, short:s.short, line: s.body.split('. ')[0].replace(/\.?$/, '.') }))
     }));
@@ -582,9 +604,30 @@ function pushNative(){
 
 function plan(){
   if (S.planId === 'custom') { const f = S.customF; return { id:'custom', f, e: f < 24 ? 24 - f : 0, sub:'나만의 단식' }; }
+  if (S.planId === 'rhythm') {
+    const r = S.rhythm, f = Math.round((1440 - r.f + r.b) / 60 * 10) / 10; // 본격 단식 = 단식 시작 → 다음 날 아침
+    return { id:'rhythm', f, e: 0, sub:'2끼 + 식간 단식' };
+  }
   return PLANS.find(p => p.id === S.planId) || PLANS[2];
 }
-const planName = p => p.id === 'custom' ? `${p.f}시간` : (p.id === '23:1' ? 'OMAD' : p.id);
+const planName = p => p.id === 'custom' ? `${p.f}시간` : p.id === 'rhythm' ? '나의 리듬' : (p.id === '23:1' ? 'OMAD' : p.id);
+
+/* ── 나의 리듬 도우미 ───────────────── */
+const isRhythm = () => S.planId === 'rhythm';
+const minTs = (min, base) => { const d = new Date(base || Date.now()); d.setHours(Math.floor(min / 60), min % 60, 0, 0); return d.getTime(); };
+const minLabel = min => clock(minTs(min));                      // 540 → "오전 9:00"
+const minShort = min => `${Math.floor(min / 60)}시${min % 60 ? ' ' + (min % 60) + '분' : ''}`; // 540 → "9시"
+function dayMeals(key){ const ms = S.meals.filter(m => dkey(m.t) === key); return { b: ms.find(m => m.k === 'b'), m: ms.find(m => m.k === 'm') }; }
+function gapOf(key){ const { b, m } = dayMeals(key); return b && m ? Math.max(0, m.t - b.t - S.rhythm.meal * MIN) : null; } // 그날 식간 단식 시간(ms)
+const gapAch = key => { const g = gapOf(key); return g != null && g >= S.rhythm.gap * H - 1000; };
+function addMeal(k, t){
+  const key = dkey(t);
+  S.meals = S.meals.filter(m => !(m.k === k && dkey(m.t) === key));
+  const meal = { id: 'm' + t.toString(36) + Math.random().toString(36).slice(2, 5), k, t };
+  S.meals.push(meal); S.meals.sort((a, b) => a.t - b.t);
+  if (S.meals.length > 800) S.meals = S.meals.slice(-800);
+  return meal;
+}
 
 /* ── 시간 도우미 ───────────────────── */
 const pad = n => String(n).padStart(2, '0');
@@ -615,6 +658,15 @@ function phase(now){
   if (S.cur) {
     const el = now - S.cur.start, hrs = el / H, goalMs = S.cur.goal * H;
     return { p:'fast', el, hrs, i: stageIdx(hrs), goalMs, ach: el >= goalMs };
+  }
+  if (isRhythm()) {
+    const r = S.rhythm, { b, m } = dayMeals(dkey(now));
+    if (m) { const fastTs = minTs(r.f, now); return { p:'eat2', m, b, fastTs, toFast: fastTs - now }; }
+    if (b) {
+      const gs = b.t + r.meal * MIN, el = now - gs, goalMs = r.gap * H;
+      return { p:'gap', b, gs, el, goalMs, inMeal: now < gs, ach: el >= goalMs };
+    }
+    return { p:'ridle' };
   }
   const pl = plan();
   if (S.lastEnd && pl.e > 0 && now - S.lastEnd < pl.e * H && now >= S.lastEnd) return { p:'eat', el: now - S.lastEnd, win: pl.e * H };
@@ -687,6 +739,11 @@ function mascotSvg(kind, mood){
     }
     defs = `<defs><radialGradient id="sunShade" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff3b8" stop-opacity=".9"/><stop offset="1" stop-color="#ffb347" stop-opacity=".35"/></radialGradient></defs>`;
     body = `<g class="rays" stroke="#ffc24f" stroke-width="6" stroke-linecap="round">${rays}</g><circle cx="50" cy="52" r="31" fill="#ffd96e"/><circle cx="50" cy="52" r="31" fill="url(#sunShade)"/>`;
+  } else if (kind === 'leaf') {
+    // 식간 단식 친구: 머리에 새싹이 난 동글이
+    body = `<circle cx="50" cy="54" r="41" fill="#c9f2c0" opacity=".25"/><circle cx="50" cy="56" r="32" fill="#dcf6cf"/>`
+      + `<path d="M50 25 L50 13" stroke="#5fb86a" stroke-width="3" stroke-linecap="round"/>`
+      + `<path d="M50 15 C41 4 29 9 31 16 C37 21 45 19 50 15Z" fill="#7bcf6a"/><path d="M50 15 C59 4 71 9 69 16 C63 21 55 19 50 15Z" fill="#94dd80"/>`;
   } else {
     body = `<circle cx="50" cy="52" r="41" fill="#fff4cc" opacity=".2"/><circle cx="50" cy="52" r="33" fill="#fff3c8"/>`
       + `<circle cx="33" cy="37" r="4.5" fill="#f5e2a4"/><circle cx="71" cy="69" r="3.5" fill="#f5e2a4"/><circle cx="70" cy="35" r="2.6" fill="#f5e2a4"/>`;
@@ -768,7 +825,7 @@ function renderToday(){
       <button id="goalChip"><div class="t-k">목표 ${goal}시간</div><div class="t-v"><span>${esc(when(S.cur.start + goal * H))}</span>${IC.down}</div></button>`;
     $('#editStart').onclick = editStartSheet;
     $('#goalChip').onclick = planSheet;
-    btn.textContent = '단식 마치기'; btn.classList.toggle('soft', !ph.ach);
+    btn.textContent = isRhythm() ? '🍚 아침 먹어요' : '단식 마치기'; btn.classList.toggle('soft', !ph.ach);
     sub.hidden = false; sub.textContent = '잘못 눌렀어요 · 취소'; sub.onclick = cancelFastSheet;
     const endAt = S.cur.start + goal * H;
     ab.hidden = ph.ach;
@@ -783,6 +840,55 @@ function renderToday(){
       ab.innerHTML = added ? `${IC.check}<span>캘린더 알람 넣음 · ${esc(clock(endAt))}</span>` : `${IC.bell}<span>끝나는 시각에 알람 맞추기</span>`;
       ab.onclick = alarmSheet;
     }
+  } else if (ph.p === 'gap') {
+    // 나의 리듬: 아침 뒤 식간 단식
+    const r = S.rhythm;
+    ab.hidden = true;
+    applyAccent(['#7bd88f','#5cc9b0']);
+    marks.innerHTML = `<text class="mkl${ph.ach ? ' on' : ''}" x="150" y="${polar(0, R + 24)[1].toFixed(1)}">${r.gap}h</text>`;
+    $('#mascot').innerHTML = mascotSvg('leaf', ph.inMeal ? 'happy' : ph.ach ? 'star' : 'calm');
+    $('#bubble').textContent = ph.inMeal ? '맛있게 드세요! 다 먹으면 식간 단식이 시작돼요'
+      : ph.ach ? `식간 ${r.gap}시간 달성! 두 번째 끼니는 ${minShort(r.m)}부터예요` : '식간엔 물·차로 가볍게, 간식은 쉬어 가요';
+    pill.innerHTML = `<span class="sp-dot">🌿</span><b>식간 단식</b><small>먹어도 되는 것</small>${IC.right}`;
+    pill.onclick = () => go('food');
+    times.innerHTML = `
+      <button id="mealB"><div class="t-k">아침</div><div class="t-v"><span>${esc(clock(ph.b.t))}</span>${IC.edit}</div></button>
+      <button id="rPlan"><div class="t-k">두 번째 끼니</div><div class="t-v"><span>${esc(minLabel(r.m))}~</span>${IC.down}</div></button>`;
+    $('#mealB').onclick = () => mealSheet(ph.b.id);
+    $('#rPlan').onclick = rhythmSheet;
+    btn.textContent = '🍚 두 번째 끼니 먹어요'; btn.classList.toggle('soft', !ph.ach);
+    sub.hidden = false; sub.textContent = '아침을 잘못 눌렀어요 · 취소'; sub.onclick = () => mealSheet(ph.b.id);
+  } else if (ph.p === 'eat2') {
+    // 나의 리듬: 두 번째 끼니 뒤 → 본격 단식 기다리기
+    const r = S.rhythm, g = gapOf(dkey(now));
+    ab.hidden = true;
+    applyAccent(EAT_ACC);
+    $('#mascot').innerHTML = mascotSvg('sun', 'happy');
+    $('#bubble').textContent = ph.toFast > 0 ? `맛있게 드세요! ${minShort(r.f)}부터 본격 단식이에요` : '이제 본격 단식을 시작해 볼까요?';
+    pill.innerHTML = `<span class="sp-dot">♥</span><b>먹는 시간</b><small>식사 팁</small>${IC.right}`;
+    pill.onclick = eatSheet;
+    times.innerHTML = `
+      <button id="mealM"><div class="t-k">두 번째 끼니</div><div class="t-v"><span>${esc(clock(ph.m.t))}</span>${IC.edit}</div></button>
+      <div><div class="t-k">오늘 식간 단식</div><div class="t-v"><span>${g != null ? esc(dur(g)) + (gapAch(dkey(now)) ? ' ✓' : '') : '–'}</span></div></div>`;
+    $('#mealM').onclick = () => mealSheet(ph.m.id);
+    btn.textContent = '🌙 본격 단식 시작'; btn.classList.toggle('soft', ph.toFast > 0);
+    sub.hidden = false; sub.textContent = '이미 시작했어요 · 시작 시간 고르기'; sub.onclick = () => pickStartSheet();
+  } else if (ph.p === 'ridle') {
+    // 나의 리듬: 아직 아침 전 (본격 단식 기록이 없을 때)
+    const r = S.rhythm;
+    ab.hidden = true;
+    applyAccent(IDLE_ACC);
+    $('#mascot').innerHTML = mascotSvg('moon', 'calm');
+    $('#bubble').textContent = `${minShort(r.b)}쯤 아침을 먹으면 오늘의 리듬이 시작돼요`;
+    pill.innerHTML = `<span class="sp-dot">✦</span><b>몸의 변화 미리 보기</b>${IC.right}`;
+    pill.onclick = () => go('stages');
+    times.innerHTML = `
+      <button id="planBtn"><div class="t-k">단식 계획</div><div class="t-v"><span>나의 리듬</span>${IC.down}</div></button>
+      ${last ? `<button id="lastEdit"><div class="t-k">지난 단식</div><div class="t-v"><span>${esc(dur(last.end - last.start))} · ${esc(dayWord(last.end))}</span>${IC.edit}</div></button>`
+             : `<div><div class="t-k">지난 단식</div><div class="t-v"><span>아직 없어요</span></div></div>`}`;
+    $('#planBtn').onclick = planSheet;
+    btn.textContent = '🍚 아침 먹어요'; btn.classList.remove('soft');
+    sub.hidden = false; sub.textContent = '본격 단식만 시작하기'; sub.onclick = () => startFast();
   } else if (ph.p === 'eat') {
     ab.hidden = true;
     applyAccent(EAT_ACC);
@@ -814,9 +920,68 @@ function renderToday(){
   const le = $('#lastEdit'), lf = latestFast();
   if (le && lf) le.onclick = () => editRecSheet(lf.id);
   renderWater();
+  renderStrip(now);
   sig = sigOf(ph);
   tickToday(now, ph);
   setTimeout(fitHome, 0);
+}
+
+/* 큰 버튼: 지금 상태에 맞는 한 가지 일 */
+function mainAction(){
+  const ph = phase(Date.now());
+  if (ph.p === 'fast') return endSheet();
+  if (ph.p === 'gap') return logMeal('m');
+  if (ph.p === 'ridle') return logMeal('b');
+  return startFast();
+}
+function logMeal(k){
+  const meal = addMeal(k, Date.now()); save(); renderAll();
+  toast(k === 'b' ? `아침 기록! ${S.rhythm.meal}분 뒤부터 식간 단식이에요` : '두 번째 끼니 기록! 맛있게 드세요', {
+    label:'되돌리기', fn: () => { S.meals = S.meals.filter(x => x.id !== meal.id); save(); renderAll(); toast('기록을 취소했어요'); }
+  });
+}
+/* 끼니 시각 고치기·지우기 */
+function mealSheet(id){
+  const meal = S.meals.find(m => m.id === id); if (!meal) return;
+  const name = meal.k === 'b' ? '아침' : '두 번째 끼니';
+  openSheet(`
+    <h3 class="sh-t">${name} 시각 고치기</h3>
+    <p class="sh-s">실제로 먹기 시작한 시각으로 바꿔 주세요. 식간 단식 시간이 다시 계산돼요.</p>
+    ${timeField('먹기 시작한 시각', meal.t, 'mlT')}
+    <div class="quick"><button data-madj="-30">−30분</button><button data-madj="-10">−10분</button><button data-madj="10">+10분</button><button data-madj="30">+30분</button></div>
+    <div class="row-btns"><button class="primary soft danger" id="mlDel">기록 지우기</button><button class="primary" id="mlOk">저장</button></div>`, sh => {
+    sh.querySelectorAll('[data-madj]').forEach(b => b.onclick = () => {
+      const t = fromLocalInput($('#mlT').value) || meal.t;
+      $('#mlT').value = toLocalInput(Math.min(Date.now(), t + (+b.dataset.madj) * MIN));
+    });
+    $('#mlOk').onclick = () => {
+      const t = fromLocalInput($('#mlT').value);
+      if (!t || t > Date.now() + MIN) { toast('지나간 시각으로 골라 주세요'); return; }
+      meal.t = t; S.meals.sort((a, b) => a.t - b.t); save(); closeSheet(); renderAll(); toast(`${name} 시각을 고쳤어요`);
+    };
+    let armed = false;
+    $('#mlDel').onclick = e => {
+      if (!armed) { armed = true; e.currentTarget.textContent = '정말 지울까요?'; return; }
+      S.meals = S.meals.filter(m => m.id !== id); save(); closeSheet(); renderAll();
+      toast(`${name} 기록을 지웠어요`, { label:'되돌리기', fn: () => { S.meals.push(meal); S.meals.sort((a, b) => a.t - b.t); save(); renderAll(); } });
+    };
+  });
+}
+
+/* 하루 타임라인 띠 (나의 리듬일 때만) */
+const minOfDay = t => { const d = new Date(t); return d.getHours() * 60 + d.getMinutes(); };
+function renderStrip(now){
+  const el = $('#rstrip'); if (!el) return;
+  if (!isRhythm()) { el.hidden = true; el.innerHTML = ''; return; }
+  el.hidden = false;
+  const r = S.rhythm, P = min => (min / 1440 * 100).toFixed(2) + '%';
+  const bEnd = Math.min(r.b + 60, r.m);
+  const segs = [[0, r.b, 'fast'], [r.b, bEnd, 'meal'], [bEnd, r.m, 'gap'], [r.m, r.f, 'meal'], [r.f, 1440, 'fast']].filter(s => s[1] > s[0]);
+  const { b, m } = dayMeals(dkey(now));
+  el.innerHTML = `<div class="rs-bar"><div class="rs-track">${segs.map(([a, z, c]) => `<i class="rs-seg ${c}" style="left:${P(a)};width:${P(z - a)}"></i>`).join('')}</div>
+      ${[b, m].filter(Boolean).map(x => `<b class="rs-dot" style="left:${P(minOfDay(x.t))}"></b>`).join('')}
+      <span class="rs-now" id="rsNow" style="left:${P(minOfDay(now))}"></span></div>
+    <div class="rs-lab"><span>🍚 ${minShort(r.b)}</span><span>🌿 식간 ${r.gap}h</span><span>🍚 ${minShort(r.m)}</span><span>🌙 ${minShort(r.f)}~</span></div>`;
 }
 
 /* 몸의 변화: 보고 싶을 때 눌러서 열어요 */
@@ -852,7 +1017,10 @@ function eatSheet(){
   });
 }
 
-const sigOf = ph => ph.p === 'fast' ? `f${ph.i}${ph.ach ? 'a' : ''}${S.cur.goal}${S.cur.start}${S.notify}` : ph.p + (S.lastEnd || '') + S.planId + S.customF + S.fasts.length;
+const sigOf = ph => ph.p === 'fast' ? `f${ph.i}${ph.ach ? 'a' : ''}${S.cur.goal}${S.cur.start}${S.notify}${S.planId}`
+  : ph.p === 'gap' ? `g${ph.b.t}${ph.inMeal ? 'm' : ''}${ph.ach ? 'a' : ''}${S.rhythm.gap}${S.rhythm.meal}`
+  : ph.p === 'eat2' ? `e2${ph.m.t}${ph.toFast > 0 ? 'w' : 'n'}${S.rhythm.f}`
+  : ph.p + (S.lastEnd || '') + S.planId + S.customF + S.fasts.length + (isRhythm() ? dkey(Date.now()) + JSON.stringify(S.rhythm) : '');
 
 function tickToday(now, ph){
   let frac = 0;
@@ -866,6 +1034,22 @@ function tickToday(now, ph){
     frac = Math.min(1, ph.el / ph.win);
     setTime(hms(ph.win - ph.el));
     $('#rcSub').innerHTML = `다음 단식까지`;
+  } else if (ph.p === 'gap') {
+    if (ph.inMeal) { setTime(hms(ph.gs - now)); $('#rcSub').innerHTML = '식사 중 · 식간 시작까지'; }
+    else {
+      frac = Math.min(1, ph.el / ph.goalMs);
+      setTime(hms(ph.el));
+      $('#rcSub').innerHTML = ph.ach ? `<b>식간 달성 ✦</b> +${esc(dur(ph.el - ph.goalMs))}` : `식간 목표까지 <b>${esc(dur(ph.goalMs - ph.el))}</b>`;
+    }
+  } else if (ph.p === 'eat2') {
+    if (ph.toFast > 0) {
+      frac = Math.min(1, (now - ph.m.t) / Math.max(1, ph.fastTs - ph.m.t));
+      setTime(hms(ph.toFast)); $('#rcSub').innerHTML = '본격 단식까지';
+    } else { frac = 1; setTime('0:00:00'); $('#rcSub').innerHTML = '<b>본격 단식 시간이에요</b>'; }
+  } else if (ph.p === 'ridle') {
+    const bt = minTs(S.rhythm.b, now);
+    if (now < bt) { setTime(hms(bt - now)); $('#rcSub').innerHTML = '아침까지'; }
+    else { setTime(`${plan().f}:00:00`); $('#rcSub').innerHTML = '<b>나의 리듬</b> · 아침 먹으면 시작'; }
   } else {
     const pl = plan();
     setTime(`${pl.f}:00:00`);
@@ -875,7 +1059,8 @@ function tickToday(now, ph){
   $('#prog').style.opacity = frac > 0 ? 1 : 0;
   const [ox, oy] = polar(frac, R);
   const orb = $('#orb'); orb.setAttribute('cx', ox.toFixed(2)); orb.setAttribute('cy', oy.toFixed(2));
-  orb.style.opacity = ph.p === 'idle' ? 0 : 1;
+  orb.style.opacity = (ph.p === 'idle' || ph.p === 'ridle' || (ph.p === 'gap' && ph.inMeal)) ? 0 : 1;
+  const rn = $('#rsNow'); if (rn) rn.style.left = (minOfDay(now) / 1440 * 100).toFixed(2) + '%';
 }
 
 /* ── 음식 화면 ─────────────────────── */
@@ -1095,32 +1280,42 @@ function weekHtml(){
   for (let k = 6; k >= 0; k--) {
     const t = Date.now() - k * DAY, key = dkey(t);
     const fs = S.fasts.filter(f => dkey(f.end) === key);
-    days.push({ key, d: new Date(t), h: fs.reduce((a, f) => a + (f.end - f.start), 0) / H, ach: fs.some(achieved), w: S.water[key] || 0 });
+    const g = gapOf(key);
+    days.push({ key, d: new Date(t), h: fs.reduce((a, f) => a + (f.end - f.start), 0) / H, ach: fs.some(achieved), w: S.water[key] || 0,
+      g: g != null ? g / H : 0, gAch: gapAch(key) });
   }
+  const showGap = isRhythm() || days.some(x => x.g > 0); // 나의 리듬이면 식간 단식 막대(초록)도 나란히
   const W = 300, Hh = 140, top = 16, bot = 22, maxH = Math.max(goal + 2, ...days.map(x => x.h), 1);
   const y = h => top + (1 - h / maxH) * (Hh - top - bot);
-  const bw = 26, gap = (W - 7 * bw) / 8;
+  const slot = 26, gap = (W - 7 * slot) / 8, bw = showGap ? 17 : 26, gw = 8;
   let bars = '';
   days.forEach((x, i) => {
-    const bx = gap + i * (bw + gap), by = y(x.h), bh = Hh - bot - by;
+    const bx = gap + i * (slot + gap), by = y(x.h), bh = Hh - bot - by;
     const fill = x.ach ? 'url(#wkg)' : 'var(--track)';
-    if (x.h > 0) bars += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw}" height="${Math.max(3, bh).toFixed(1)}" rx="8" fill="${fill}"/>`
+    if (x.h > 0) bars += `<rect x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw}" height="${Math.max(3, bh).toFixed(1)}" rx="${showGap ? 6 : 8}" fill="${fill}"/>`
       + `<text x="${(bx + bw / 2).toFixed(1)}" y="${(by - 4).toFixed(1)}" text-anchor="middle" font-size="10" style="fill:var(--ink2)">${x.h >= 10 ? Math.round(x.h) : x.h.toFixed(1)}</text>`;
     else bars += `<rect x="${bx.toFixed(1)}" y="${(Hh - bot - 3).toFixed(1)}" width="${bw}" height="3" rx="1.5" style="fill:var(--track)"/>`;
-    bars += `<text x="${(bx + bw / 2).toFixed(1)}" y="${Hh - 6}" text-anchor="middle" font-size="11" style="fill:${i === 6 ? 'var(--ink)' : 'var(--ink3)'}">${i === 6 ? '오늘' : '일월화수목금토'[x.d.getDay()]}</text>`;
+    if (showGap && x.g > 0) {
+      const gy0 = y(x.g);
+      bars += `<rect x="${(bx + bw + 1).toFixed(1)}" y="${gy0.toFixed(1)}" width="${gw}" height="${Math.max(3, Hh - bot - gy0).toFixed(1)}" rx="4" fill="${x.gAch ? '#7bd88f' : 'rgba(123,216,143,.45)'}"/>`;
+    }
+    if (x.ach && x.gAch) bars += `<text x="${(bx + slot / 2).toFixed(1)}" y="${(top - 4).toFixed(1)}" text-anchor="middle" font-size="10">⭐</text>`;
+    bars += `<text x="${(bx + slot / 2).toFixed(1)}" y="${Hh - 6}" text-anchor="middle" font-size="11" style="fill:${i === 6 ? 'var(--ink)' : 'var(--ink3)'}">${i === 6 ? '오늘' : '일월화수목금토'[x.d.getDay()]}</text>`;
   });
   const gy = y(goal).toFixed(1);
   const fastDays = days.filter(x => x.h > 0), achN = days.filter(x => x.ach).length;
   const avg = fastDays.length ? fastDays.reduce((a, x) => a + x.h, 0) / fastDays.length : 0;
   const wDays = days.filter(x => x.w > 0), wAvg = wDays.length ? wDays.reduce((a, x) => a + x.w, 0) / wDays.length : 0;
+  const gDays = days.filter(x => x.g > 0), gAchN = days.filter(x => x.gAch).length, gAvg = gDays.length ? gDays.reduce((a, x) => a + x.g, 0) / gDays.length : 0;
+  const gapSum = showGap ? `<span>🌿 식간 달성 <b>${gAchN}일</b></span><span>식간 평균 <b>${gAvg ? gAvg.toFixed(1) + '시간' : '–'}</b></span>` : '';
   return `<div class="card" style="margin-top:14px">
-    <div class="sec-h"><h3>최근 7일</h3><span class="muted" style="font-size:12px">점선 = 목표 ${goal}시간</span></div>
+    <div class="sec-h"><h3>최근 7일</h3><span class="muted" style="font-size:12px">점선 = 목표 ${goal}시간${showGap ? ' · 초록 = 식간' : ''}</span></div>
     <svg class="week-chart" viewBox="0 0 ${W} ${Hh}" aria-label="최근 7일 단식 시간 그래프">
       <defs><linearGradient id="wkg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" style="stop-color:var(--acc)"/><stop offset="1" style="stop-color:var(--acc2)"/></linearGradient></defs>
       <line x1="6" x2="${W - 6}" y1="${gy}" y2="${gy}" stroke-dasharray="4 5" stroke-width="1.5" style="stroke:var(--ink3)"/>
       ${bars}
     </svg>
-    <div class="week-sum"><span>목표 달성 <b>${achN}일</b></span><span>평균 <b>${avg ? avg.toFixed(1) + '시간' : '–'}</b></span><span>💧 물 평균 <b>${wAvg ? wAvg.toFixed(1) + '잔' : '–'}</b></span></div>
+    <div class="week-sum"><span>목표 달성 <b>${achN}일</b></span><span>평균 <b>${avg ? avg.toFixed(1) + '시간' : '–'}</b></span>${gapSum}<span>💧 물 평균 <b>${wAvg ? wAvg.toFixed(1) + '잔' : '–'}</b></span></div>
   </div>`;
 }
 
@@ -1169,12 +1364,16 @@ function renderLog(){
     const k = `${calY}-${pad(calM+1)}-${pad(d)}`, info = byDay[k];
     const h = info ? info.ms / H : 0;
     const lv = !info ? 0 : h < 12 ? 1 : h < 16 ? 2 : h < 20 ? 3 : 4;
-    cal += `<button class="d lv${lv}${info && info.ach ? ' ach' : ''}${k === tk ? ' today' : ''}${k === selDay ? ' sel' : ''}" data-day="${k}" aria-label="${calM+1}월 ${d}일">${d}</button>`;
+    const star = info && info.ach && gapAch(k);
+    cal += `<button class="d lv${lv}${info && info.ach ? ' ach' : ''}${star ? ' star' : ''}${k === tk ? ' today' : ''}${k === selDay ? ' sel' : ''}" data-day="${k}" aria-label="${calM+1}월 ${d}일">${d}</button>`;
   }
   let dayList = '';
   if (selDay) {
     const info = byDay[selDay]; const [, mm, dd] = selDay.split('-');
-    dayList = `<div style="margin-top:14px"><div class="eyebrow" style="margin-bottom:4px">${+mm}월 ${+dd}일</div>${info ? info.list.sort((a,b)=>a.start-b.start).map(recHtml).join('') : '<div class="empty" style="padding:10px">이날은 기록이 없어요</div>'}</div>`;
+    // 그날의 끼니와 식간 단식 (나의 리듬)
+    const dm = dayMeals(selDay), g = gapOf(selDay);
+    const mealLine = dm.b || dm.m ? `<div class="tip" style="margin:6px 0 4px">🍚<div>${dm.b ? `아침 <b>${esc(clock(dm.b.t))}</b>` : ''}${dm.b && dm.m ? ' · ' : ''}${dm.m ? `두 번째 끼니 <b>${esc(clock(dm.m.t))}</b>` : ''}${g != null ? ` · 🌿 식간 <b>${esc(dur(g))}</b>${gapAch(selDay) ? ' ✓' : ''}` : ''}${info && info.ach && gapAch(selDay) ? ' · ⭐ 완벽한 하루' : ''}</div></div>` : '';
+    dayList = `<div style="margin-top:14px"><div class="eyebrow" style="margin-bottom:4px">${+mm}월 ${+dd}일</div>${mealLine}${info ? info.list.sort((a,b)=>a.start-b.start).map(recHtml).join('') : (mealLine ? '' : '<div class="empty" style="padding:10px">이날은 기록이 없어요</div>')}</div>`;
   }
 
   const listItems = (showAll ? fs : fs.slice(0, 8)).map(recHtml).join('');
@@ -1192,7 +1391,7 @@ function renderLog(){
       <div class="sec-h"><h3>비움 달력</h3>
         <div class="mnav"><button id="mPrev" aria-label="이전 달">${IC.left}</button><span>${calY}년 ${calM+1}월</span><button id="mNext" aria-label="다음 달">${IC.right}</button></div></div>
       <div class="cal">${cal}</div>
-      <div class="legend">짧게 <i style="background:color-mix(in srgb,var(--acc) 18%,transparent)"></i><i style="background:color-mix(in srgb,var(--acc) 36%,transparent)"></i><i style="background:color-mix(in srgb,var(--acc) 58%,transparent)"></i><i style="background:linear-gradient(135deg,var(--acc),var(--acc2))"></i> 길게 · 점 = 목표 달성</div>
+      <div class="legend">짧게 <i style="background:color-mix(in srgb,var(--acc) 18%,transparent)"></i><i style="background:color-mix(in srgb,var(--acc) 36%,transparent)"></i><i style="background:color-mix(in srgb,var(--acc) 58%,transparent)"></i><i style="background:linear-gradient(135deg,var(--acc),var(--acc2))"></i> 길게 · 점 = 목표 달성${isRhythm() ? " · ⭐ = 식간까지 완벽한 하루" : ""}</div>
       ${dayList}
     </div>
     <div class="card">
@@ -1267,6 +1466,48 @@ function openSheet(html, bind){
 function closeSheet(){ $('#sheetWrap').classList.remove('open'); if (sheetClose) { const f = sheetClose; sheetClose = null; f(); } }
 $('#sheetWrap').addEventListener('click', e => { if (e.target.id === 'sheetWrap') closeSheet(); });
 
+/* 나의 리듬 설정: 아침·두 번째 끼니·본격 단식 시각, 식간 목표, 한 끼 먹는 시간 */
+function rhythmSheet(){
+  const r = Object.assign({}, S.rhythm);
+  const tIn = (id, min) => `<input type="time" id="${id}" value="${pad(Math.floor(min / 60))}:${pad(min % 60)}" style="font-size:16px;padding:8px 10px;border-radius:12px;border:1px solid var(--line);background:var(--soft);color:var(--ink)">`;
+  const chips = (key, vals, unit) => vals.map(v => `<button data-rk="${key}" data-rv="${v}" class="${r[key] === v ? 'on' : ''}">${v}${unit}</button>`).join('');
+  openSheet(`
+    <h3 class="sh-t">🌿 나의 리듬</h3>
+    <p class="sh-s">하루 두 끼를 먹고, 끼니 사이에도 식간 단식을 두는 방식이에요. 아침을 먹으면 본격 단식이 끝나고, 식사 뒤부터 식간 단식 시간을 재요.</p>
+    <label class="set-row"><div><div class="k">🍚 아침</div><div class="d">이 시각쯤 아침을 먹어요</div></div>${tIn('rB', r.b)}</label>
+    <label class="set-row"><div><div class="k">🍚 두 번째 끼니</div><div class="d">식간 단식이 끝나는 시각</div></div>${tIn('rM', r.m)}</label>
+    <label class="set-row"><div><div class="k">🌙 본격 단식 시작</div><div class="d">다음 날 아침까지 쭉 비워요</div></div>${tIn('rF', r.f)}</label>
+    <div class="set-row" style="display:block"><div class="k">🌿 식간 단식 목표</div><div class="quick rq" style="margin:8px 0 0">${chips('gap', [3, 4, 4.5, 5, 6], '시간')}</div></div>
+    <div class="set-row" style="display:block"><div class="k">🍽️ 한 끼 먹는 시간</div><div class="d">버튼을 누른 뒤 이만큼 지나면 식간 단식이 시작돼요</div><div class="quick rq" style="margin:8px 0 0">${chips('meal', [20, 30, 45, 60], '분')}</div></div>
+    <div class="set-row"><div><div class="k">리듬 알림</div><div class="d">아침·식간 달성·두 번째 끼니·본격 단식 시작을 알려 드려요</div></div><button class="sw${r.alerts ? ' on' : ''}" id="rAl" aria-label="리듬 알림"></button></div>
+    <div class="tip" id="rSum" style="margin-top:12px"></div>
+    <button class="primary" id="rOk" style="margin-top:14px">이 리듬으로 하기</button>`, sh => {
+    const toMin = v => { const m = /^(\d{1,2}):(\d{2})/.exec(v || ''); return m ? (+m[1]) * 60 + (+m[2]) : null; };
+    const sum = () => {
+      const fastH = Math.round((1440 - r.f + r.b) / 60 * 10) / 10, gapMax = (r.m - r.b - r.meal) / 60;
+      const ok = r.b < r.m && r.m < r.f && gapMax >= r.gap;
+      $('#rSum').innerHTML = `${IC.leaf}<div>${ok
+        ? `본격 단식 <b>${fastH}시간</b> + 식간 단식 최대 <b>${Math.round(gapMax * 10) / 10}시간</b> (목표 ${r.gap}시간)`
+        : '<span class="danger">아침 → 두 번째 끼니 → 본격 단식 순서로, 식간 목표가 들어갈 만큼 간격을 두어 주세요</span>'}</div>`;
+      $('#rOk').disabled = !ok; $('#rOk').style.opacity = ok ? 1 : .5;
+    };
+    // 시각은 바꾸는 즉시 반영 (폰에선 onchange 대신 oninput)
+    [['rB', 'b'], ['rM', 'm'], ['rF', 'f']].forEach(([id, k]) => { $('#' + id).oninput = e => { const v = toMin(e.target.value); if (v != null) { r[k] = v; sum(); } }; });
+    sh.querySelectorAll('[data-rk]').forEach(b => b.onclick = () => {
+      r[b.dataset.rk] = +b.dataset.rv;
+      sh.querySelectorAll(`[data-rk="${b.dataset.rk}"]`).forEach(x => x.classList.toggle('on', x === b)); sum();
+    });
+    $('#rAl').onclick = e => { r.alerts = !r.alerts; e.currentTarget.classList.toggle('on', r.alerts); };
+    $('#rOk').onclick = () => {
+      S.rhythm = r; S.planId = 'rhythm'; S.rShown = {};
+      if (S.cur) { S.cur.goal = plan().f; resetSeen(); }
+      save(); closeSheet(); renderAll(); toast('나의 리듬으로 바꿨어요 🌿');
+      if (r.alerts && APP) { try { if (!APP.notifyAllowed()) APP.requestNotify(); } catch(e){} }
+    };
+    sum();
+  });
+}
+
 function planSheet(){
   const fasting = !!S.cur;
   const cur = fasting ? S.cur.goal : plan().f;
@@ -1277,6 +1518,9 @@ function planSheet(){
   openSheet(`
     <h3 class="sh-t">${fasting ? '목표 시간 바꾸기' : '단식 계획 고르기'}</h3>
     <p class="sh-s">${fasting ? '지금 하고 있는 단식의 목표가 바로 바뀌어요.' : '처음이라면 12:12나 14:10으로 몸을 먼저 길들여 보세요.'}</p>
+    <button class="pl wide${isRhythm() ? ' on' : ''}" id="plRhythm" style="margin-bottom:10px;width:100%">
+      <div><div class="pl-n" style="font-size:18px">🌿 나의 리듬</div><div class="pl-s">2끼 + 식간 단식 · ${esc(minShort(S.rhythm.b))} 아침 · ${esc(minShort(S.rhythm.m))} 2끼 · ${esc(minShort(S.rhythm.f))} 단식</div></div>
+      <div class="v" style="font-size:13px;color:var(--ink2)">설정 ›</div></button>
     <div class="plans">${cards}
       <div class="pl wide${isCustom ? ' on' : ''}" id="plCustom">
         <div><div class="pl-n" style="font-size:18px">직접 정하기</div><div class="pl-s">10 ~ 72시간</div></div>
@@ -1284,6 +1528,7 @@ function planSheet(){
       </div>
     </div>
     <button class="primary" id="cfOk" style="margin-top:14px">직접 정한 ${cf}시간으로 하기</button>`, sh => {
+    $('#plRhythm').onclick = () => { closeSheet(); setTimeout(rhythmSheet, 260); };
     sh.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => {
       const p = PLANS.find(x => x.id === b.dataset.plan);
       S.planId = p.id;
@@ -1406,7 +1651,7 @@ function endSheet(){
     <p class="sh-s" style="text-align:center;margin-top:4px">오늘의 비움은 어땠나요?</p>
     <div class="moods">${MOODS.map(m => `<button class="mood" data-mood="${m[0]}"><i style="background:${m[2]}"></i>${m[1]}</button>`).join('')}</div>
     <label class="field"><span>한 줄 메모 (선택)</span><textarea id="enNote" placeholder="예) 오후 3시쯤 배고팠지만 차 한 잔으로 넘겼다"></textarea></label>
-    <div class="row-btns"><button class="primary soft" id="enBack">조금 더 할게요</button><button class="primary" id="enOk">기록하고 마치기</button></div>`, sh => {
+    <div class="row-btns"><button class="primary soft" id="enBack">조금 더 할게요</button><button class="primary" id="enOk">${isRhythm() ? "기록하고 아침 먹기" : "기록하고 마치기"}</button></div>`, sh => {
     sh.querySelectorAll('[data-mood]').forEach(b => b.onclick = () => {
       mood = mood === b.dataset.mood ? null : b.dataset.mood;
       sh.querySelectorAll('[data-mood]').forEach(x => x.classList.toggle('on', x.dataset.mood === mood));
@@ -1423,10 +1668,13 @@ function endSheet(){
       const f = { id: 'f' + endAt.toString(36) + Math.random().toString(36).slice(2, 6), start: S.cur.start, end: endAt, goal: S.cur.goal, mood, note: $('#enNote').value.trim().slice(0, 300) };
       const prevCur = S.cur, prevLastEnd = S.lastEnd;
       S.fasts.push(f); S.fasts.sort((a, b) => a.start - b.start);
+      // 나의 리듬: 본격 단식을 마치는 것 = 아침 식사 기록
+      const bMeal = isRhythm() && !dayMeals(dkey(endAt)).b ? addMeal("b", endAt) : null;
       S.lastEnd = endAt; S.cur = null; save(); closeSheet(); renderAll();
       // 실수로 마쳤다면: 기록을 지우고 단식 중으로 되돌려요
       const undo = { label:'되돌리기', fn: () => {
         S.fasts = S.fasts.filter(x => x.id !== f.id);
+        if (bMeal) S.meals = S.meals.filter(x => x.id !== bMeal.id);
         S.cur = { start: prevCur.start, goal: prevCur.goal }; resetSeen();
         S.lastEnd = prevLastEnd || latestEnd();
         save(); renderAll(); toast('다시 단식 중으로 되돌렸어요');
@@ -1550,7 +1798,7 @@ function backupText(){ return JSON.stringify({ app:'bium', v:1, at: new Date().t
 
 /* ── 매일 시작 알림 (브라우저용: 열어 둔 동안만. 앱은 안드로이드가 직접 울려요) ── */
 function checkRemind(now){
-  if (APP || !S.remind.on || S.cur) return;
+  if (!S.remind.on || S.cur) return; // 앱을 보고 있을 땐 안드로이드 알림 대신 여기서 알려요
   const d = new Date(now), key = dkey(now);
   if (S.remindShown === key) return;
   const at = new Date(now); at.setHours(S.remind.h, S.remind.m, 0, 0);
@@ -1561,6 +1809,28 @@ function checkRemind(now){
   if (S.notify && 'Notification' in window && Notification.permission === 'granted') {
     try { new Notification('단식 시작할 시간이에요 🌙', { body:'오늘도 가볍게 비워 볼까요?', icon:'icon-192.png', tag:'bium-remind' }); } catch(e){}
   }
+}
+
+/* ── 나의 리듬 알림 (앱을 보고 있을 때. 앱이 닫혀 있으면 안드로이드가 직접 울려요) ── */
+function checkRhythm(now){
+  if (!isRhythm() || !S.rhythm.alerts) return;
+  const r = S.rhythm, key = dkey(now), cur = new Date(now).getHours() * 60 + new Date(now).getMinutes();
+  const shown = (S.rShown[key] = S.rShown[key] || []);
+  Object.keys(S.rShown).forEach(k => { if (k !== key) delete S.rShown[k]; });
+  const { b, m } = dayMeals(key);
+  const fire = (id, title, body, action) => {
+    shown.push(id); save(); chime('stage', true);
+    try { APP && APP.vibrate('stage'); } catch(e){}
+    toast(title, action);
+    if (!APP && S.notify && 'Notification' in window && Notification.permission === 'granted') {
+      try { new Notification(title, { body, icon:'icon-192.png', tag:'bium-' + id }); } catch(e){}
+    }
+  };
+  const inWin = min => cur >= min && cur < min + 60; // 정한 시각부터 1시간 안에만
+  if (!shown.includes('b') && !b && inWin(r.b)) fire('b', '🍚 아침 먹을 시간이에요', '아침을 먹으면 버튼을 눌러 기록해 주세요', { label:'아침 먹어요', fn: mainAction });
+  if (!shown.includes('g') && b && !m && now - (b.t + r.meal * MIN) >= r.gap * H) fire('g', `🌿 식간 단식 ${r.gap}시간 달성!`, `두 번째 끼니는 ${minLabel(r.m)}부터예요`);
+  if (!shown.includes('m') && b && !m && inWin(r.m)) fire('m', '🍚 두 번째 끼니 시간이에요', `${minLabel(r.f)}부터 본격 단식이에요`, { label:'먹어요', fn: () => logMeal('m') });
+  if (!shown.includes('f') && !S.cur && inWin(r.f)) fire('f', '🌙 본격 단식 시작할 시간이에요', '오늘도 가볍게 비워 볼까요?', { label:'지금 시작', fn: () => startFast() });
 }
 
 /* ── 백업 ─────────────────────────────
@@ -1603,6 +1873,8 @@ function mergeBackup(text){
   const wm = new Map(S.weights.map(w => [w.d, w])); src.weights.forEach(w => { if (!wm.has(w.d)) wm.set(w.d, w); });
   S.weights = [...wm.values()].sort((a, b) => a.d < b.d ? -1 : 1);
   Object.keys(src.water).forEach(k => { S.water[k] = Math.max(S.water[k] || 0, src.water[k]); });
+  const mmap = new Map(S.meals.map(m => [m.id, m])); src.meals.forEach(m => { if (!mmap.has(m.id)) mmap.set(m.id, m); });
+  S.meals = [...mmap.values()].sort((a, b) => a.t - b.t);
   if (!S.goalKg && src.goalKg) S.goalKg = src.goalKg;
   if (!S.cur && src.cur && Date.now() - src.cur.start < 96 * H) S.cur = src.cur;
   if (src.lastEnd && (!S.lastEnd || src.lastEnd > S.lastEnd)) S.lastEnd = src.lastEnd;
@@ -1808,12 +2080,13 @@ function renderAll(){
 
 document.querySelectorAll('#nav button').forEach(b => b.onclick = () => go(b.dataset.view));
 $('#btnSettings').onclick = settingsSheet;
-$('#mainBtn').onclick = () => { if (S.cur) endSheet(); else startFast(); };
+$('#mainBtn').onclick = mainAction;
 
 function tick(){
   const now = Date.now(), ph = phase(now);
   checkMilestones(ph);
   checkRemind(now);
+  checkRhythm(now);
   applySky();
   if (sigOf(ph) !== sig) { renderToday(); if (view === 'stages') renderStages(); return; }
   if (view === 'today') tickToday(now, ph);
@@ -1849,6 +2122,7 @@ setInterval(tick, 1000);
 function biumAction(a){
   if (a === 'start') { go('today'); if (!S.cur) startFast(); }
   if (a === 'end') { go('today'); if (S.cur) endSheet(); }
+  if (a === 'meal') { go('today'); mainAction(); } // 위젯의 '아침 먹어요·두 번째 끼니' 버튼
 }
 window.biumAction = biumAction;
 // 안드로이드 뒤로 가기: 열린 시트 닫기 → 오늘 화면으로 → (그다음엔 앱이 알아서)
@@ -1861,7 +2135,7 @@ window.biumRefresh = () => { S = load(); renderAll(); pushNative(); checkUpdate(
 (function(){
   const a = new URLSearchParams(location.search).get('a');
   if (a) history.replaceState(null, '', location.pathname);
-  if (a === 'start' || a === 'end') biumAction(a);
+  if (a === 'start' || a === 'end' || a === 'meal') biumAction(a);
 })();
 pushNative();
 
