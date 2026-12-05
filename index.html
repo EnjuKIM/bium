@@ -484,7 +484,7 @@ input,textarea{ font:inherit; color:var(--ink); }
    기록은 이 기기의 브라우저(localStorage)에만 저장돼요.
    ───────────────────────────────────────────── */
 const KEY = 'bium_v1';
-const BUILD = '2026-12-05.1'; // 새 판을 올릴 때마다 바꿔요 → 열려 있던 앱이 알아서 새 판으로 바뀌어요
+const BUILD = '2026-12-05.2'; // 새 판을 올릴 때마다 바꿔요 → 열려 있던 앱이 알아서 새 판으로 바뀌어요
 const H = 36e5, MIN = 6e4, DAY = 864e5;
 const $ = s => document.querySelector(s);
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1094,6 +1094,12 @@ const FOODS = [
 const FG = { ok:['괜찮아요','ok'], gray:['애매해요','gray'], no:['단식이 깨져요','no'] };
 
 const MEALS = {
+  two: { t:'하루 2끼 (나의 리듬)', intro:'아침을 든든하게(하루의 55~60%), 두 번째 끼니는 양을 조금 줄이되 단백질은 넉넉히(40~45%). 몸은 아침·낮에 혈당을 더 잘 처리하고, 아침이 든든해야 식간 단식도 수월해요. 두 번째 끼니 뒤엔 16시간 단식이 이어지니 너무 가볍게는 먹지 마세요.', list:[
+    { t:'첫 끼', n:'든든하게 · 탄수화물은 여기서', d:'현미밥 한 공기 + 계란 2개 + 나물 두 가지 + 된장국, 과일 조금. 국물·채소부터 천천히 시작하면 속이 편해요.', p:['하루의 55~60%','통곡물·고구마','단백질'] },
+    { t:'식간', n:'물·차로 가볍게', d:'물, 보리차, 블랙커피, 무가당 탄산수. 간식은 쉬어 가요. 배고프면 물 한 컵 + 10분 산책.', p:['간식 X','물 2~3잔'] },
+    { t:'두 번째', n:'알차게 · 단백질 넉넉히', d:'생선구이나 두부·닭가슴살 + 채소 듬뿍 + 밥 반 공기. 단백질이 밤새 포만감을 지켜 줘요.', p:['하루의 40~45%','밥 반 공기','튀김·디저트 X'] },
+    { t:'TIP', n:'단 음식은 두 번째 끼니에 피하기', d:'저녁 무렵 혈당이 확 올랐다 떨어지면 밤에 배고픔이 더 세져요. 먹고 싶은 디저트는 첫 끼에 조금!', p:[] }
+  ]},
   first: { t:'단식 마친 첫 끼', intro:'오래 비운 속엔 부드럽게. 따뜻한 물이나 국물 한 모금 → 채소 → 단백질 → 탄수화물 순서로 천천히 드세요.', list:[
     { t:'추천 1', n:'두부 계란 샐러드', d:'삶은 달걀 2개, 두부 반 모, 잎채소에 올리브오일 한 스푼.', p:['단백질','채소','좋은 지방'] },
     { t:'추천 2', n:'요거트 볼', d:'무가당 그릭요거트에 블루베리 한 줌, 견과류 조금.', p:['단백질','과일 조금'] },
@@ -1111,7 +1117,7 @@ const MEALS = {
     { t:'🍺', n:'술', d:'빈속 음주는 흡수가 빠르고 저혈당 위험이 있어요.', p:[] }
   ]}
 };
-let foodFilter = 'all', foodQuery = '', mealTab = 'first';
+let foodFilter = 'all', foodQuery = '', mealTab = null; // 처음엔 나의 리듬이면 '2끼 식단', 아니면 '첫 끼'
 
 function foodListHtml(){
   const q = foodQuery.trim().replace(/\s/g, '');
@@ -1129,6 +1135,7 @@ function foodListHtml(){
 }
 function renderFood(){
   const list = foodListHtml();
+  if (!mealTab) mealTab = isRhythm() ? 'two' : 'first';
   const ml = MEALS[mealTab];
   $('#v-food').innerHTML = `
     <h2 class="page-h">음식 가이드</h2>
@@ -1142,7 +1149,7 @@ function renderFood(){
     </div>
     <h2 class="page-h" style="margin-top:26px">추천 식단</h2>
     <p class="page-sub">무엇을 먹느냐가 다음 단식을 편하게 만들어요.</p>
-    <div class="seg" id="mSeg">${[['first','첫 끼'], ['day','하루 식단'], ['avoid','피할 첫 끼']].map(([k, l]) => `<button data-m="${k}" class="${mealTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="seg" id="mSeg">${[['two','2끼 식단'], ['first','첫 끼'], ['day','하루 식단'], ['avoid','피할 첫 끼']].map(([k, l]) => `<button data-m="${k}" class="${mealTab === k ? 'on' : ''}">${l}</button>`).join('')}</div>
     <div class="card">
       <div class="f-head"><h3>${esc(ml.t)}</h3></div>
       <p class="f-rule">${esc(ml.intro)}</p>
